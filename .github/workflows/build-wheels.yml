@@ -1,0 +1,144 @@
+name: Build wheels
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_to_pypi:
+        description: "Also upload the wheels and sdist to PyPI"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install build tools
+        run: python -m pip install --upgrade pip build
+
+      - name: Build wheel
+        run: python -m build --wheel
+
+      # Linux only: repair wheel to manylinux
+      - name: Repair wheel (auditwheel)
+        if: runner.os == 'Linux'
+        run: |
+          pip install auditwheel
+          auditwheel repair dist/*.whl -w repaired
+          rm dist/*.whl
+          mv repaired/*.whl dist/
+
+      # Windows only: verify abi3 tag
+      - name: Check wheel is abi3-tagged
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          ls dist/
+          ls dist/ | grep -q "cp310-abi3-win" || { echo "::error::wheel is not abi3-tagged"; exit 1; }
+
+      - name: Check wheel
+        shell: bash
+        run: ls dist/*.whl
+
+      - name: Upload wheel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.os }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  sdist:
+    name: Build sdist
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Build sdist
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --sdist
+
+      - name: Upload sdist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  pypi:
+    name: Publish to PyPI
+    needs: [build, sdist]
+    if: inputs.publish_to_pypi
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/fhx-parser/
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Download wheels and sdist
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+
+  release:
+    name: Publish releases
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all wheels
+        uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+
+      - name: Get package version
+        id: ver
+        shell: bash
+        run: |
+          WHEEL=$(ls dist/*.whl | head -n 1)
+          # fhx_parser-1.2.3-cp310-abi3-win_amd64.whl -> 1.2.3
+          VERSION=$(basename "$WHEEL" | cut -d- -f2)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Publish versioned release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: fhx_parser_v${{ steps.ver.outputs.version }}
+          name: fhx_parser v${{ steps.ver.outputs.version }}
+          files: dist/*.whl
+          append_body: true
+
+      - name: Update latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: fhx_parser_latest
+          name: fhx_parser latest
+          files: dist/*.whl
+          overwrite_files: true

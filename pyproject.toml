@@ -1,0 +1,39 @@
+[build-system]
+requires = ["scikit-build-core>=0.11"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "fhx-parser"
+version = "1.0.0"
+description = "Streaming parser for Emerson DeltaV FHX configuration exports"
+readme = "README.md"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+classifiers = [
+    "Programming Language :: C++",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Operating System :: OS Independent",
+    "Typing :: Typed",
+]
+
+[dependency-groups]
+test = ["pytest>=8"]
+dev = [{ include-group = "test" }]
+
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+build-dir = "build/{wheel_tag}"
+# One cp310-abi3 wheel per platform; fhx_parser.cpp targets Py_LIMITED_API 3.10.
+wheel.py-api = "cp310"
+
+[tool.scikit-build.cmake.define]
+FHX_BUILD_PYTHON = "ON"
+FHX_BUILD_TESTS = "OFF"
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests/python"]
+addopts = ["-ra", "--import-mode=importlib"]
